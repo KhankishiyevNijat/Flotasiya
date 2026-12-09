@@ -615,83 +615,15 @@ const MODS = [
   formulas: [["Ardıcıl kameralar: R = R∞ × (1 − (1 + k × t / n)⁻ⁿ)", "Cells in series: R = R∞ × (1 − (1 + k × t / n)⁻ⁿ)"], "Batch: R = R∞ × (1 − e⁻ᵏᵗ)"]
 },
 {
-  id: "labtest", name: ["Lab testi → k", "Lab test → k"], title: ["Laboratoriya kinetik testi", "Laboratory kinetic test"], grid: true,
-  intro: ["Kinetik testin məhsullarının çəkisini və Cu analizini yazın. Bərpa cədvəlini, R∞ və k-nı tapır, k-nı zavod üçün scale-up əmsalına bölür. İstifadə etmədiyiniz konsentratın çəkisinə 0 yazın.",
-          "Enter the mass and Cu assay of each kinetic test product. It builds the recovery table, finds R∞ and k, and divides k by the scale-up factor for the plant. Enter 0 as the mass of any concentrate you did not collect."],
-  inputs: [
-    ...[[0.5, 12, 14.0], [1, 10, 11.9], [2, 16, 9.0], [4, 22, 4.7], [8, 30, 1.1]].flatMap((d, j) => [
-      {k:"t" + (j+1), label:[`K${j+1} toplam vaxt`, `C${j+1} cum. time`], unit:U.min, def:d[0]},
-      {k:"m" + (j+1), label:[`K${j+1} çəki`, `C${j+1} mass`], unit:U.g, def:d[1]},
-      {k:"g" + (j+1), label:[`K${j+1} Cu`, `C${j+1} Cu`], unit:"%", def:d[2]}
-    ]),
-    {k:"mt", label:["Tullantı çəki", "Tails mass"], unit:U.g, def:910},
-    {k:"gt", label:["Tullantı Cu", "Tails Cu"], unit:"%", def:0.036},
-    {k:"S", label:["Scale-up əmsalı", "Scale-up factor"], unit:"×", def:2.5},
-    {k:"Rinf", label:["R∞ (0 = avtomatik)", "R∞ (0 = automatic)"], unit:"%", def:0}
-  ],
-  calc(v) {
-    const pts = [];
-    for (let i = 1; i <= 5; i++) {
-      const m = v["m" + i];
-      if (m < 0) return {err:["Çəki mənfi ola bilməz.", "Mass cannot be negative."]};
-      if (m > 0) pts.push({i, t:v["t" + i], m, g:v["g" + i]});
-    }
-    if (pts.length < 3) return {err:["Ən azı 3 konsentrat lazımdır.", "At least 3 concentrates are needed."]};
-    for (let j = 0; j < pts.length; j++) {
-      if (pts[j].g < 0 || pts[j].g > 100) return {err:["Cu tərkibi 0 ilə 100 % arasında olmalıdır.", "Cu grade must be between 0 and 100 %."]};
-      if (!(pts[j].t > (j ? pts[j-1].t : 0))) return {err:["Toplam vaxtlar sıfırdan böyük olmalı və konsentratdan konsentrata artmalıdır.", "Cumulative times must be greater than zero and increase from one concentrate to the next."]};
-    }
-    if (!(v.mt > 0) || v.gt < 0 || v.gt > 100) return {err:["Tullantının çəkisi sıfırdan böyük, Cu tərkibi 0–100 % arasında olmalıdır.", "Tails mass must be greater than zero and Cu grade between 0 and 100 %."]};
-    if (v.S <= 0) return {err:["Scale-up əmsalı sıfırdan böyük olmalıdır.", "Scale-up factor must be greater than zero."]};
-    const metT = v.mt * v.gt / 100;
-    const tot = pts.reduce((a, p) => a + p.m * p.g / 100, 0) + metT;
-    if (!(tot > 0)) return {err:["Məhsullarda mis yoxdur. Analizləri yoxlayın.", "There is no copper in the products. Check the assays."]};
-    let c = 0;
-    pts.forEach(p => { p.r = p.m * p.g / 100 / tot * 100; c += p.r; p.cum = c; });
-    const last = c;
-    const sse = (Rm, k) => pts.reduce((a, p) => a + Math.pow(Rm * (1 - Math.exp(-k * p.t)) - p.cum, 2), 0);
-    const bestK = Rm => {
-      let lo = Math.log(0.001), hi = Math.log(50);
-      for (let n = 0; n < 60; n++) {
-        const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
-        if (sse(Rm, Math.exp(a)) < sse(Rm, Math.exp(b))) hi = b; else lo = a;
-      }
-      return Math.exp((lo + hi) / 2);
-    };
-    let Rm, k;
-    if (v.Rinf > 0) {
-      if (!(v.Rinf > last && v.Rinf <= 100)) return {err:[`R∞ sonuncu toplam bərpadan (${fmt(last,1)} %) böyük və 100 %-dən çox olmamalıdır. Avtomatik tapmaq üçün 0 yazın.`, `R∞ must be above the last cumulative recovery (${fmt(last,1)} %) and not more than 100 %. Enter 0 to find it automatically.`]};
-      Rm = v.Rinf; k = bestK(Rm);
-    } else {
-      let best = Infinity;
-      for (let r = Math.min(100, last + 0.05); r <= 100.0001; r += 0.05) {
-        const kk = bestK(r), e = sse(r, kk);
-        if (e < best) { best = e; Rm = r; k = kk; }
-      }
-    }
-    const rms = Math.sqrt(sse(Rm, k) / pts.length);
-    const mass = pts.reduce((a, p) => a + p.m, 0) + v.mt;
-    const table = {head:[["Məhsul", "Product"], ["Vaxt, dəq", "Time, min"], ["Bərpa, %", "Recovery, %"], ["Toplam, %", "Cumulative, %"], ["Model, %", "Model, %"]], body:[]};
-    pts.forEach(p => table.body.push([(LANG ? "C" : "K") + p.i, fmt(p.t, 1), fmt(p.r, 1), fmt(p.cum, 1), fmt(Rm * (1 - Math.exp(-k * p.t)), 1)]));
-    table.body.push([tr(["Tullantı", "Tails"]), "–", fmt(metT / tot * 100, 1), "–", "–"]);
-    const msgs = [];
-    if (rms > 3) msgs.push({st:"warn", t:["Model nöqtələrə yaxşı oturmur. Filizdə tez və yavaş üzən fraksiyalar ola bilər və ya testdə xəta var.", "The model does not fit the points well. The ore may have fast and slow floating fractions, or there is an error in the test."]});
-    else msgs.push({st:"good", t:[`Model nöqtələrə yaxşı oturur (orta fərq ${fmt(rms,1)} %).`, `The model fits the points well (average deviation ${fmt(rms,1)} %).`]});
-    if (Rm - last > 3) msgs.push({st:"warn", t:["Əyri hələ düzlənməyib, ona görə R∞ etibarlı deyil. Testi daha uzun aparın.", "The curve has not flattened yet, so R∞ is not reliable. Run the test longer."]});
-    return {rows: [
-      {l:["Zavod üçün k (lab k / əmsal)", "Plant k (lab k / factor)"], v:k / v.S, u:U.permin, d:3, main:true},
-      {l:["Laboratoriya k", "Lab k"], v:k, u:U.permin, d:3},
-      {l:["Maksimal bərpa (R∞)", "Maximum recovery (R∞)"], v:Rm, u:"%", d:1},
-      {l:["Sonuncu toplam bərpa", "Last cumulative recovery"], v:last, u:"%", d:1},
-      {l:["Hesablanmış başlanğıc tərkib", "Calculated head grade"], v:tot / mass * 100, u:"% Cu", d:3},
-      {l:["Məhsulların ümumi çəkisi", "Total mass of products"], v:mass, u:U.g, d:1}
-    ], table, msgs};
-  },
+  id: "labtest", name: ["Lab testi → k", "Lab test → k"], title: ["Laboratoriya kinetik testi", "Laboratory kinetic test"], custom: true,
+  intro: ["Kinetik testin hər konsentratını toplama aralığı (məsələn 0–1, 1–3, 3–6, 6–10 dəq), çəkisi və Cu analizi ilə yazın. Konsentratları özünüz əlavə edib silə bilərsiniz. Bərpa cədvəlini, R∞ və k-nı tapır, k-nı zavod üçün scale-up əmsalına bölür. Feed çəkisini və analizini də yazsanız, çəki balansı və başlanğıc tərkib yoxlanır.",
+          "Enter each concentrate of the kinetic test with the interval over which it was collected (for example 0–1, 1–3, 3–6, 6–10 min), its mass and its Cu assay. You can add and remove concentrates yourself. It builds the recovery table, finds R∞ and k, and divides k by the scale-up factor for the plant. If you also enter the feed mass and assay, the mass balance and the head grade are checked."],
+  inputs: [],
   formulas: [
-    ["Bərpa = məhsulun Cu-su / bütün məhsulların Cu-su × 100", "Recovery = Cu in product / Cu in all products × 100"],
-    ["Model: R = R∞ × (1 − e⁻ᵏᵗ). R∞ və k ən kiçik kvadratlar üsulu ilə tapılır.", "Model: R = R∞ × (1 − e⁻ᵏᵗ). R∞ and k are found by least squares."],
+    ["Bərpa = məhsulun Cu-su / bütün məhsulların Cu-su × 100 (konsentratlar və tullantı)", "Recovery = Cu in product / Cu in all products × 100 (concentrates and tails)"],
+    ["Model: iki vaxt arasında üzən pay = R∞ × (e^(−k·başlanğıc) − e^(−k·son)). Fasiləsiz toplananda bu, toplam R = R∞ × (1 − e^(−k·t)) ilə eynidir. R∞ və k ən kiçik kvadratlar üsulu ilə tapılır.", "Model: the share floated between two times = R∞ × (e^(−k·start) − e^(−k·end)). For continuous collection this equals the cumulative R = R∞ × (1 − e^(−k·t)). R∞ and k are found by least squares."],
     ["k zavod = k lab / scale-up əmsalı. Zavod k-sını və R∞-u Kinetika moduluna yazın.", "Plant k = lab k / scale-up factor. Enter the plant k and R∞ in the Kinetics module."],
-    ["Hesablanmış başlanğıc tərkibi qidalandırmanın analizi ilə müqayisə edin. Fərq 5–10 %-dən çoxdursa, testi təkrarlayın.", "Compare the calculated head grade with the feed assay. If they differ by more than 5–10 %, repeat the test."]
+    ["Hesablanmış başlanğıc tərkibi feed analizi ilə müqayisə edin. Fərq 10 %-dən çoxdursa, testi təkrarlayın.", "Compare the calculated head grade with the feed assay. If they differ by more than 10 %, repeat the test."]
   ]
 },
 {
@@ -858,6 +790,96 @@ function recipeStats(log) {
 function draftFromRecipe(D, r) {
   D.ton = String(r.ton ?? D.ton ?? ""); D.block = r.block || ""; D.sector = r.sector || ""; D.recipe = r.id;
   D.lines = (r.items || []).map(i => ({n: i.name, p: i.point || "", c: String(i.conc), ml: String(i.ml), s: String(i.s)}));
+}
+// ---------- Lab kinetic test: concentrates collected over time intervals ----------
+const LAB_DEFAULT = {
+  rows: [["0.5", "12", "14"], ["1", "10", "11.9"], ["2", "16", "9"], ["4", "22", "4.7"], ["8", "30", "1.1"]].map(([e, m, g]) => ({s: "", e, m, g})),
+  mt: "910", gt: "0.036", S: "2.5", Rinf: "0", fm: "", fg: ""
+};
+// The first version stored fixed fields t1..t5, m1..m5, g1..g5; turn them into rows so nothing typed is lost.
+function labFromOld(old) {
+  const D = [[0.5, 12, 14], [1, 10, 11.9], [2, 16, 9], [4, 22, 4.7], [8, 30, 1.1]], o = old || {}, rows = [];
+  for (let j = 1; j <= 5; j++) {
+    const m = o["m" + j] ?? String(D[j - 1][1]);
+    if (!(parseNum(m) > 0)) continue;
+    rows.push({s: "", e: o["t" + j] ?? String(D[j - 1][0]), m, g: o["g" + j] ?? String(D[j - 1][2])});
+  }
+  return {rows, mt: o.mt ?? "910", gt: o.gt ?? "0.036", S: o.S ?? "2.5", Rinf: o.Rinf ?? "0", fm: "", fg: ""};
+}
+function labCalc(st) {
+  const E = (a, b) => ({err: [a, b]}), C = n => tr(["K", "C"]) + n;
+  const rows = []; let prevEnd = 0;
+  for (let i = 0; i < st.rows.length; i++) {
+    const r = st.rows[i], m = parseNum(r.m);
+    if (m < 0) return E("Çəki mənfi ola bilməz.", "Mass cannot be negative.");
+    if (!(m > 0)) continue;
+    const raw = String(r.s ?? "").trim(), s = raw === "" ? prevEnd : parseNum(raw), e = parseNum(r.e), g = parseNum(r.g);
+    if (!isFinite(e) || !isFinite(s) || s < 0 || !(e > s)) return E(`${C(i + 1)}: son vaxt başlanğıcdan böyük olmalıdır.`, `${C(i + 1)}: the end time must be greater than the start time.`);
+    if (s < prevEnd - 1e-9) return E(`${C(i + 1)}: vaxt aralığı əvvəlki konsentratla üst-üstə düşür (əvvəlki ${fmt(prevEnd, 1)} dəq-də bitir).`, `${C(i + 1)}: the time interval overlaps the previous concentrate (which ends at ${fmt(prevEnd, 1)} min).`);
+    if (!isFinite(g) || g < 0 || g > 100) return E(`${C(i + 1)}: Cu tərkibi 0 ilə 100 % arasında olmalıdır.`, `${C(i + 1)}: the Cu grade must be between 0 and 100 %.`);
+    rows.push({i, s, e, m, g, gap: s > prevEnd + 1e-9 ? [prevEnd, s] : null}); prevEnd = e;
+  }
+  if (rows.length < 3) return E("Ən azı 3 konsentrat lazımdır.", "At least 3 concentrates are needed.");
+  const mt = parseNum(st.mt), gt = parseNum(st.gt), S = parseNum(st.S), Rin = parseNum(st.Rinf) || 0, fm = parseNum(st.fm), fg = parseNum(st.fg);
+  if (!(mt > 0) || !(gt >= 0 && gt <= 100)) return E("Tullantının çəkisi sıfırdan böyük, Cu tərkibi 0–100 % arasında olmalıdır.", "Tails mass must be greater than zero and Cu grade between 0 and 100 %.");
+  if (!(S > 0)) return E("Scale-up əmsalı sıfırdan böyük olmalıdır.", "Scale-up factor must be greater than zero.");
+  const metT = mt * gt / 100, concMetal = rows.reduce((a, p) => a + p.m * p.g / 100, 0), tot = concMetal + metT;
+  if (!(tot > 0)) return E("Məhsullarda mis yoxdur. Analizləri yoxlayın.", "There is no copper in the products. Check the assays.");
+  let c = 0; rows.forEach(p => { p.r = p.m * p.g / 100 / tot * 100; c += p.r; p.cum = c; });
+  const last = c;
+  // First order: the share floated between two times is R∞ × (e^-k·start − e^-k·end).
+  // With continuous collection the fit uses the cumulative curve (as before); with a gap it must use the intervals.
+  const pred = (R, k, p) => R * (Math.exp(-k * p.s) - Math.exp(-k * p.e));
+  const contiguous = rows.every(p => !p.gap);
+  const sse = contiguous ? (R, k) => rows.reduce((a, p) => a + Math.pow(R * (1 - Math.exp(-k * p.e)) - p.cum, 2), 0)
+                         : (R, k) => rows.reduce((a, p) => a + Math.pow(pred(R, k, p) - p.r, 2), 0);
+  const bestK = R => {
+    let lo = Math.log(0.001), hi = Math.log(50);
+    for (let n = 0; n < 60; n++) { const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3; if (sse(R, Math.exp(a)) < sse(R, Math.exp(b))) hi = b; else lo = a; }
+    return Math.exp((lo + hi) / 2);
+  };
+  let Rm, k;
+  if (Rin > 0) {
+    if (!(Rin > last && Rin <= 100)) return E(`R∞ sonuncu toplam bərpadan (${fmt(last, 1)} %) böyük və 100 %-dən çox olmamalıdır. Avtomatik tapmaq üçün 0 yazın.`, `R∞ must be above the last cumulative recovery (${fmt(last, 1)} %) and not more than 100 %. Enter 0 to find it automatically.`);
+    Rm = Rin; k = bestK(Rm);
+  } else {
+    let best = Infinity;
+    for (let r = Math.min(100, last + 0.05); r <= 100.0001; r += 0.05) { const kk = bestK(r), e = sse(r, kk); if (e < best) { best = e; Rm = r; k = kk; } }
+  }
+  const rms = Math.sqrt(sse(Rm, k) / rows.length), mass = rows.reduce((a, p) => a + p.m, 0) + mt, head = tot / mass * 100;
+  const table = {head: [["Məhsul", "Product"], ["Aralıq, dəq", "Interval, min"], ["Bərpa, %", "Recovery, %"], ["Model, %", "Model, %"], ["Toplam, %", "Cumulative, %"]], body: []};
+  rows.forEach(p => table.body.push([C(p.i + 1), `${fmt(p.s, 1)}–${fmt(p.e, 1)}`, fmt(p.r, 1), fmt(pred(Rm, k, p), 1), fmt(p.cum, 1)]));
+  table.body.push([tr(["Tullantı", "Tails"]), "–", fmt(metT / tot * 100, 1), "–", "–"]);
+  const msgs = [];
+  if (rms > (contiguous ? 3 : 2.5)) msgs.push({st: "warn", t: ["Model nöqtələrə yaxşı oturmur. Filizdə tez və yavaş üzən fraksiyalar ola bilər və ya testdə xəta var.", "The model does not fit the points well. The ore may have fast and slow floating fractions, or there is an error in the test."]});
+  else msgs.push({st: "good", t: [`Model nöqtələrə yaxşı oturur (orta fərq ${fmt(rms, 1)} %).`, `The model fits the points well (average deviation ${fmt(rms, 1)} %).`]});
+  if (Rm - last > 3) msgs.push({st: "warn", t: ["Əyri hələ düzlənməyib, ona görə R∞ etibarlı deyil. Testi daha uzun aparın.", "The curve has not flattened yet, so R∞ is not reliable. Run the test longer."]});
+  rows.filter(p => p.gap).forEach(p => msgs.push({st: "warn", t: [
+    `${fmt(p.gap[0], 1)}–${fmt(p.gap[1], 1)} dəq aralığında konsentrat yığılmayıb. Bu müddətdə köpük kameradan çıxarılmayıb və ${C(p.i + 1)}-ə düşübsə, onun başlanğıcını ${fmt(p.gap[0], 1)} yazın (boşluq buraxmayın). Köpük çıxarılıb, amma analiz olunmayıbsa, o mis balansa düşmür və bərpalar həqiqətdən fərqli çıxır.`,
+    `No concentrate was collected between ${fmt(p.gap[0], 1)} and ${fmt(p.gap[1], 1)} min. If the froth was not removed during that time and ended up in ${C(p.i + 1)}, set its start to ${fmt(p.gap[0], 1)} (leave no gap). If the froth was removed but not assayed, that copper is missing from the balance and the recoveries come out wrong.`]}));
+  const out = [
+    {l: ["Zavod üçün k (lab k / əmsal)", "Plant k (lab k / factor)"], v: k / S, u: U.permin, d: 3, main: true},
+    {l: ["Laboratoriya k", "Lab k"], v: k, u: U.permin, d: 3},
+    {l: ["Maksimal bərpa (R∞)", "Maximum recovery (R∞)"], v: Rm, u: "%", d: 1},
+    {l: ["Sonuncu toplam bərpa", "Last cumulative recovery"], v: last, u: "%", d: 1},
+    {l: ["Hesablanmış başlanğıc tərkib", "Calculated head grade"], v: head, u: "% Cu", d: 3},
+    {l: ["Məhsulların ümumi çəkisi", "Total mass of products"], v: mass, u: U.g, d: 1}
+  ];
+  if (fm > 0) {
+    const clo = mass / fm * 100;
+    out.push({l: ["Çəki balansı (məhsullar / feed)", "Mass balance (products / feed)"], v: clo, u: "%", d: 1});
+    if (Math.abs(clo - 100) > 3) msgs.push({st: "warn", t: [`Məhsulların çəkisi feed çəkisindən ${fmt(Math.abs(clo - 100), 1)} % fərqlənir. Çəkiləri və itkiləri yoxlayın.`, `The mass of the products differs from the feed mass by ${fmt(Math.abs(clo - 100), 1)} %. Check the weights and any losses.`]});
+  }
+  if (fg > 0) {
+    const diff = (head - fg) / fg * 100, feedMetal = (fm > 0 ? fm : mass) * fg / 100;
+    out.push({l: ["Feed Cu (analiz)", "Feed Cu (assay)"], v: fg, u: "% Cu", d: 3});
+    out.push({l: ["Hesablanmış və ölçülmüş feed fərqi", "Calculated vs assayed feed difference"], v: diff, u: "%", d: 1});
+    out.push({l: ["Toplam bərpa (feed analizinə görə)", "Cumulative recovery (by feed assay)"], v: concMetal / feedMetal * 100, u: "%", d: 1});
+    msgs.push(Math.abs(diff) <= 10
+      ? {st: "good", t: [`Hesablanmış başlanğıc tərkib feed analizi ilə uyğundur (fərq ${fmt(Math.abs(diff), 1)} %).`, `The calculated head grade agrees with the feed assay (difference ${fmt(Math.abs(diff), 1)} %).`]}
+      : {st: "warn", t: [`Hesablanmış başlanğıc tərkib feed analizindən ${fmt(Math.abs(diff), 1)} % fərqlənir. Nümunələmədə və ya analizdə xəta ola bilər, testi təkrarlayın.`, `The calculated head grade differs from the feed assay by ${fmt(Math.abs(diff), 1)} %. There may be a sampling or assay error; repeat the test.`]});
+  }
+  return {rows: out, table, msgs};
 }
 const REPORT_TITLE = "Shift report for reagent dosage";
 const SET_HEAD = ["Date / time", "Tonnage, t/h", "Reagent", "Point", "Strength, %", "Cup, mL", "Fill time, s", "Dose, g/t"];
@@ -1613,6 +1635,72 @@ if (typeof document !== "undefined") {
     });
   }
 
+  // ---------- Lab test tab ----------
+  const LB = {
+    prod: ["K", "C"], from: ["Başlanğıc", "From"], to: ["Son", "To"], mass: ["Çəki", "Mass"],
+    feedM: ["Feed çəki", "Feed mass"], feedG: ["Feed Cu (analiz)", "Feed Cu (assay)"],
+    feedHint: ["Feed çəkisi və analizi istəyə görədir. Yazsanız, çəki balansı və başlanğıc tərkib yoxlanır.", "Feed mass and assay are optional. If you enter them, the mass balance and the head grade are checked."],
+    rowsHint: ["Hər konsentrat üçün köpüyü topladığınız aralığı (başlanğıc və son vaxt), çəkisini və Cu analizini yazın. «Başlanğıc» boş qalsa, əvvəlki konsentratın sonu götürülür: 0–1, 1–3, 3–6, 6–10 üçün yalnız son vaxtları yazın (1, 3, 6, 10). Aralıqda köpük yığmamısınızsa, başlanğıcı özünüz yazın.",
+               "For each concentrate enter the interval over which you collected the froth (start and end time), its mass and Cu assay. If “From” is left empty, the end of the previous concentrate is used: for 0–1, 1–3, 3–6, 6–10 enter only the end times (1, 3, 6, 10). If you did not collect froth over some interval, enter the start yourself."],
+    add: ["+ Konsentrat əlavə et", "+ Add concentrate"], remove: ["Konsentratı sil", "Remove concentrate"],
+    tailM: ["Tullantı çəki", "Tails mass"], tailG: ["Tullantı Cu", "Tails Cu"], scale: ["Scale-up əmsalı", "Scale-up factor"], rinf: ["R∞ (0 = avtomatik)", "R∞ (0 = automatic)"]
+  };
+  function renderLab(root) {
+    if (!saved._lab || !Array.isArray(saved._lab.rows)) saved._lab = saved.labtest ? labFromOld(saved.labtest) : JSON.parse(JSON.stringify(LAB_DEFAULT));
+    const L = saved._lab;
+    ["mt", "gt", "S", "Rinf", "fm", "fg"].forEach(k => { if (L[k] == null) L[k] = LAB_DEFAULT[k]; });
+    const MAXR = 10;
+    const fld = (k, label, unit) => `<div class="field"><label for="lb-${k}">${tr(label)}</label><div class="ctl"><input id="lb-${k}" data-k="${k}" type="text" inputmode="decimal" autocomplete="off" value="${esc(L[k] ?? "")}"><span class="unit">${tr(unit)}</span></div></div>`;
+    root.innerHTML = `<div id="lb-wrap" class="panel">
+      <div class="box stack">
+        <div class="entry-head"><h3 style="margin:0">${tr(UI.input)}</h3><button type="button" class="reset" id="lb-reset">${tr(UI.reset)}</button></div>
+        <div class="fields g3 dt2">${fld("fm", LB.feedM, U.g)}${fld("fg", LB.feedG, "%")}</div>
+        <p class="hint">${tr(LB.feedHint)}</p>
+        <p class="hint">${tr(LB.rowsHint)}</p>
+        <div class="stack" id="lb-rows" style="gap:8px"></div>
+        <div class="btnrow"><button type="button" class="btn" id="lb-add">${tr(LB.add)}</button></div>
+        <div class="fields g3 dt2">${fld("mt", LB.tailM, U.g)}${fld("gt", LB.tailG, "%")}${fld("S", LB.scale, "×")}${fld("Rinf", LB.rinf, "%")}</div>
+      </div>
+      <div class="box"><h3>${tr(UI.result)}</h3><div id="lb-out" aria-live="polite"></div></div></div>`;
+    const $ = id => document.getElementById(id), wrap = $("lb-wrap");
+    const prevEnd = i => { for (let j = i - 1; j >= 0; j--) if (parseNum(L.rows[j].m) > 0 && isFinite(parseNum(L.rows[j].e))) return String(parseNum(L.rows[j].e)); return "0"; };
+    const refreshPh = () => L.rows.forEach((r, i) => { const el = $(`lb-s-${i}`); if (el) el.placeholder = prevEnd(i); });
+    function drawRows() {
+      $("lb-rows").innerHTML = L.rows.map((r, i) => `<div class="line" data-i="${i}">
+        <div class="line-top" style="grid-template-columns:1fr auto"><b>${tr(LB.prod)}${i + 1}</b><button type="button" class="btn small danger" data-rm="${i}" aria-label="${tr(LB.remove)}">×</button></div>
+        <div class="fields g3 dt2">${[["s", LB.from, U.min], ["e", LB.to, U.min], ["m", LB.mass, U.g], ["g", ["Cu", "Cu"], "%"]].map(([f, lab, u]) =>
+          `<div class="field"><label for="lb-${f}-${i}">${tr(lab)}</label><div class="ctl"><input id="lb-${f}-${i}" data-f="${f}" type="text" inputmode="decimal" autocomplete="off" value="${esc(r[f] ?? "")}"><span class="unit">${tr(u)}</span></div></div>`).join("")}</div>
+      </div>`).join("");
+      refreshPh();
+    }
+    function calc() {
+      const r = labCalc(L), out = $("lb-out");
+      const msg = (st, text) => `<div class="msg ${st}"><b>${tr(UI[st])}</b>${text}</div>`;
+      if (r.err) { out.innerHTML = msg("bad", tr(r.err)); return; }
+      out.innerHTML = `<div class="rows">${r.rows.map(x => `<div class="row${x.main ? " main" : ""}"><span class="l">${tr(x.l)}</span><span class="v">${fmt(x.v, x.d)}${x.u ? `<span>${tr(x.u)}</span>` : ""}</span></div>`).join("")}</div>
+        <div class="tablewrap"><table><thead><tr>${r.table.head.map(c => `<th>${tr(c)}</th>`).join("")}</tr></thead><tbody>${r.table.body.map(row => `<tr>${row.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        <div class="msgs">${r.msgs.map(x => msg(x.st, tr(x.t))).join("")}</div>`;
+    }
+    wrap.addEventListener("input", ev => {
+      const f = ev.target.dataset.f, row = ev.target.closest(".line");
+      if (row && f) L.rows[+row.dataset.i][f] = ev.target.value;
+      else if (ev.target.dataset.k) L[ev.target.dataset.k] = ev.target.value;
+      else return;
+      persist(); refreshPh(); calc();
+    });
+    wrap.addEventListener("click", ev => {
+      const rm = ev.target.closest("[data-rm]");
+      if (rm) { L.rows.splice(+rm.dataset.rm, 1); persist(); drawRows(); calc(); return; }
+      if (ev.target.closest("#lb-add")) {
+        if (L.rows.length >= MAXR) return;
+        L.rows.push({s: "", e: "", m: "", g: ""}); persist(); drawRows(); calc();
+        const el = $(`lb-e-${L.rows.length - 1}`); if (el) el.focus();
+        return;
+      }
+      if (ev.target.closest("#lb-reset")) { saved._lab = JSON.parse(JSON.stringify(LAB_DEFAULT)); persist(); renderLab(root); }
+    });
+    drawRows(); calc();
+  }
   // ---------- Recipes tab ----------
   const LR = {
     top: ["Ən yaxşı 3 ayar", "Top 3 settings"],
@@ -1968,7 +2056,7 @@ if (typeof document !== "undefined") {
           <div class="panel" id="${m.id}-body"></div>
           <div class="box formulas"><h3>${tr(UI.formulas)}</h3><ul>${m.formulas.map(f => `<li>${tr(f)}</li>`).join("")}</ul></div>`;
         panels.appendChild(sec);
-        ({qrafik: renderCharts, resept: renderRecipes}[m.id] || renderLog)(document.getElementById(m.id + "-body"));
+        ({qrafik: renderCharts, resept: renderRecipes, labtest: renderLab}[m.id] || renderLog)(document.getElementById(m.id + "-body"));
         return;
       }
       sec.innerHTML = `
