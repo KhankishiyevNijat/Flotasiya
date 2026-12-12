@@ -641,6 +641,17 @@ const MODS = [
     ["Nəticə həmin vaxtda qüvvədə olan ayara bağlanır. Dəyişiklikdən sonrakı ilk nəticə əvvəlki ayarın təsirini daşıya bilər, ona görə az nəticəli reytinqə ehtiyatla baxın.", "A result is linked to the setting in force at its time. The first result after a change may still carry the effect of the previous setting, so treat rankings with few results with care."],
     ["Resept həmin tonnajda ölçülmüş qab və vaxt dəyərlərini saxlayır. Tonnaj dəyişsə, eyni nasos ayarı başqa q/t verir.", "A recipe stores the cup and time values measured at its tonnage. If the tonnage changes, the same pump setting gives a different g/t."]
   ]
+},
+{
+  id: "excel", name: ["Excel testi", "Excel test"], title: ["Yeni testi Excel faylına əlavə et", "Add a new test to the Excel file"], custom: true,
+  intro: ["Köhnə Excel faylınızı seçin, yeni testin şəraitini və nəticələrini yazın, «Yeni Excel faylını yarat» düyməsinə basın. Tətbiq testi faylın «Testlər» və «Fraksiyalar» vərəqlərinə yazır, qalan hər şey (Xülasə, qrafiklər) Excel-də özü hesablanır.",
+          "Pick your current Excel file, enter the new test's conditions and results, and press “Create the new Excel file”. The app writes the test into the “Testlər” and “Fraksiyalar” sheets; everything else (summary, charts) recalculates in Excel."],
+  inputs: [],
+  formulas: [
+    ["Fayl telefonunuzdan və ya kompüterinizdən heç yerə göndərilmir, hər şey brauzerin içində edilir.", "The file never leaves your phone or computer; everything happens inside the browser."],
+    ["Parolla qorunan faylı oxumaq mümkün deyil: əvvəlcə Excel-də parolu götürün.", "A password-protected file cannot be read: remove the password in Excel first."],
+    ["Lab k birinci dərəcəli modellə, «Lab testi → k» bölməsi ilə eyni üsulla hesablanır. Reagent test ərzində əlavə olunubsa, «k üçün son vaxt» xanasına əlavədən əvvəlki vaxtı yazın.", "Lab k uses the first-order model, the same method as the “Lab test → k” tab. If reagent was added during the test, enter the time before the addition as the “end time for k”."]
+  ]
 }
 ];
 
@@ -1682,6 +1693,318 @@ if (typeof document !== "undefined") {
     });
     drawRows(); calc();
   }
+  // ---------- Excel test tab: writes a new test into the user's workbook ----------
+  const LX = {
+    s1: ["1. Köhnə Excel faylı", "1. Current Excel file"], pick: ["Excel faylını seçin (.xlsx)", "Pick the Excel file (.xlsx)"],
+    enc: ["Bu fayl parolla qorunub və oxuna bilmir. Excel-də: Fayl → Məlumat → İş kitabını qoru → Parol ilə şifrələ, parolu silin, saxlayın və yenidən seçin.", "This file is password protected and cannot be read. In Excel: File → Info → Protect Workbook → Encrypt with Password, clear the password, save and pick it again."],
+    bad: ["Bu fayl Excel (.xlsx) faylı kimi oxunmadı.", "This file could not be read as an Excel (.xlsx) file."],
+    wrong: ["Faylda «Testlər» və «Fraksiyalar» vərəqləri tapılmadı. Bu, flotasiya testləri faylı deyil.", "The “Testlər” and “Fraksiyalar” sheets were not found. This is not the flotation tests file."],
+    loaded: ["Fayl oxundu. Mövcud testlər:", "File loaded. Existing tests:"], next: ["Yeni test nömrəsi", "New test number"],
+    s2: ["2. Test şəraiti", "2. Test conditions"], s3: ["3. Feed analizi", "3. Feed assay"], s4: ["4. Konsentratlar", "4. Concentrates"], s5: ["5. Tullantı (rougher tail)", "5. Tailings (rougher tail)"], s6: ["6. Yoxlama və fayl", "6. Check and file"],
+    no: ["Test №", "Test no."], date: ["Tarix", "Date"], oreS: ["Filiz (qısa)", "Ore (short)"], oreD: ["Filiz tərkibi", "Ore blend"], ore: ["Filiz çəkisi, q", "Ore mass, g"],
+    wml: ["Su, ml", "Water, mL"], wg: ["Su, q (varsa)", "Water, g (if weighed)"], ph: ["pH", "pH"], phn: ["pH qeydi", "pH note"], conc: ["Məhlul qatılığı, %", "Solution strength, %"],
+    sipx: ["SIPX, ml", "SIPX, mL"], jam: ["Jam, ml", "Jam, mL"], mibc: ["MIBC, ml", "MIBC, mL"], aS: ["Əlavə SIPX, ml", "Added SIPX, mL"], aJ: ["Əlavə Jam, ml", "Added Jam, mL"], aM: ["Əlavə MIBC, ml", "Added MIBC, mL"], aT: ["Əlavə vaxtı, dəq", "Addition time, min"],
+    seq: ["Ardıcıllıq / kondisionerləmə", "Sequence / conditioning"], dur: ["Müddət, dəq (boş = son konsentrat)", "Duration, min (empty = last concentrate)"],
+    kEnd: ["k üçün son vaxt, dəq (boş = hamısı)", "End time for k, min (empty = all)"], k: ["Lab k, 1/dəq (boş = hesablanmış)", "Lab k, 1/min (empty = calculated)"], kn: ["k qeydi", "k note"], notes: ["Qeydlər", "Notes"],
+    from: ["Başlanğıc", "From"], to: ["Son", "To"], tare: ["Boş qab, q", "Empty pan, g"], full: ["Dolu qab, q", "Full pan, g"], mass: ["Çəki, q (qab yoxdursa)", "Mass, g (if no pan)"],
+    tm: ["Çəki, q (boş = fərqlə)", "Mass, g (empty = by difference)"], add: ["+ Konsentrat əlavə et", "+ Add concentrate"],
+    charts: ["Yeni testi «Qrafiklər» vərəqində də göstər", "Also show the new test in the “Qrafiklər” charts"],
+    make: ["Yeni Excel faylını yarat", "Create the new Excel file"], made: ["Yeni Excel faylı hazırdır.", "The new Excel file is ready."],
+    need: ["Doldurulmalıdır:", "Still needed:"], noFile: ["əvvəlcə Excel faylını seçin", "pick the Excel file first"],
+    full_: ["Faylda yeni test üçün boş sətir qalmayıb.", "There are no empty rows left in the file for a new test."],
+    dup: ["Bu nömrəli test faylda artıq var.", "A test with this number already exists in the file."],
+    repaired: ["Qrafik_data vərəqindəki silinmiş sətirlər bərpa olundu.", "Deleted rows in the Qrafik_data sheet were restored."],
+    clear: ["Formanı təmizlə", "Clear the form"], cleared: ["Forma təmizləndi.", "The form was cleared."]
+  };
+  let zipLoading = null;
+  const loadZip = () => window.JSZip ? Promise.resolve() : (zipLoading = zipLoading || addScript("jszip.min.js").catch(() => addScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js")).catch(e => { zipLoading = null; throw e; }));
+  const XNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", XRNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const colNum = c => c.split("").reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+  const colName = n => { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  async function openBook(buf) {
+    const u8 = new Uint8Array(buf);
+    if (u8[0] === 0xD0 && u8[1] === 0xCF) throw new Error("enc");
+    if (!(u8[0] === 0x50 && u8[1] === 0x4B)) throw new Error("bad");
+    await loadZip();
+    const zip = await JSZip.loadAsync(buf), P = new DOMParser();
+    const read = async p => { const f = zip.file(p); if (!f) throw new Error("bad"); return P.parseFromString(await f.async("string"), "application/xml"); };
+    const wbx = await read("xl/workbook.xml"), rels = await read("xl/_rels/workbook.xml.rels");
+    const relMap = {}; [...rels.getElementsByTagName("Relationship")].forEach(r => { relMap[r.getAttribute("Id")] = r.getAttribute("Target"); });
+    const paths = {};
+    [...wbx.getElementsByTagNameNS(XNS, "sheet")].forEach(s => { const t = relMap[s.getAttributeNS(XRNS, "id")] || ""; paths[s.getAttribute("name")] = t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, ""); });
+    let sst = [];
+    if (zip.file("xl/sharedStrings.xml")) { const d = await read("xl/sharedStrings.xml"); sst = [...d.getElementsByTagNameNS(XNS, "si")].map(si => [...si.getElementsByTagNameNS(XNS, "t")].map(t => t.textContent).join("")); }
+    const docs = {};
+    const sheet = async name => { if (!paths[name]) return null; if (!docs[name]) docs[name] = await read(paths[name]); return docs[name]; };
+    return {zip, wbx, rels, paths, sst, sheet, docs, read};
+  }
+  function xRow(doc, r, create) {
+    const sd = doc.getElementsByTagNameNS(XNS, "sheetData")[0]; let after = null;
+    for (const row of sd.children) { const n = +row.getAttribute("r"); if (n === r) return row; if (n > r) { after = row; break; } }
+    if (!create) return null;
+    const row = doc.createElementNS(XNS, "row"); row.setAttribute("r", r); sd.insertBefore(row, after); return row;
+  }
+  function xCell(doc, ref, create) {
+    const r = +ref.match(/\d+/)[0], col = colNum(ref.match(/[A-Z]+/)[0]), row = xRow(doc, r, create);
+    if (!row) return null; let after = null;
+    for (const c of row.children) { const cc = colNum((c.getAttribute("r") || "").match(/[A-Z]+/)[0]); if (cc === col) return c; if (cc > col) { after = c; break; } }
+    if (!create) return null;
+    const c = doc.createElementNS(XNS, "c"); c.setAttribute("r", ref); row.insertBefore(c, after); return c;
+  }
+  function xGet(book, doc, ref) {
+    const c = xCell(doc, ref, false); if (!c) return null;
+    const t = c.getAttribute("t"), v = c.getElementsByTagNameNS(XNS, "v")[0];
+    if (t === "inlineStr") return [...c.getElementsByTagNameNS(XNS, "t")].map(x => x.textContent).join("");
+    if (!v) return null;
+    if (t === "s") return book.sst[+v.textContent] ?? null;
+    if (t === "str" || t === "e") return v.textContent;
+    const n = Number(v.textContent); return isFinite(n) ? n : v.textContent;
+  }
+  const xHasValue = (book, doc, ref) => { const v = xGet(book, doc, ref); return v !== null && v !== ""; };
+  function xSet(doc, ref, val) {
+    const c = xCell(doc, ref, true);
+    while (c.firstChild) c.removeChild(c.firstChild);
+    c.removeAttribute("t");
+    if (val === null || val === undefined || val === "") return;
+    if (typeof val === "number") { const v = doc.createElementNS(XNS, "v"); v.textContent = String(val); c.appendChild(v); return; }
+    c.setAttribute("t", "inlineStr");
+    const is = doc.createElementNS(XNS, "is"), t = doc.createElementNS(XNS, "t");
+    t.setAttribute("xml:space", "preserve"); t.textContent = String(val); is.appendChild(t); c.appendChild(is);
+  }
+  function xFormula(doc, ref, f) {
+    const c = xCell(doc, ref, true);
+    while (c.firstChild) c.removeChild(c.firstChild);
+    c.removeAttribute("t");
+    const e = doc.createElementNS(XNS, "f"); e.textContent = f.replace(/^=/, ""); c.appendChild(e);
+  }
+  const xmlOut = doc => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*>\s*/, "");
+
+  function renderExcel(root) {
+    if (!saved._xl || typeof saved._xl !== "object") saved._xl = {};
+    const X = saved._xl;
+    if (!Array.isArray(X.rows) || !X.rows.length) X.rows = [0, 1, 2, 3].map(() => ({}));
+    if (!X.f) X.f = {}; if (!X.t) X.t = {}; if (X.charts === undefined) X.charts = true;
+    let book = null, bookName = "", info = null;
+    const $ = id => document.getElementById(id);
+    const say = (id, st, text) => { $(id).innerHTML = text ? `<div class="msg ${st}">${UI[st] ? `<b>${tr(UI[st])}</b>` : ""}${text}</div>` : ""; };
+    const fld = (key, label, store, opt = {}) => `<div class="field"><label for="xl-${key}">${tr(label)}</label>${opt.unit
+      ? `<div class="ctl"><input id="xl-${key}" data-st="${store}" data-k="${key}" type="${opt.type || "text"}" ${opt.type ? "" : 'inputmode="decimal"'} autocomplete="off" value="${esc((store === "f" ? X.f : X.t)[key] ?? "")}"><span class="unit">${opt.unit}</span></div>`
+      : `<input class="plain" id="xl-${key}" data-st="${store}" data-k="${key}" type="${opt.type || "text"}" ${opt.num ? 'inputmode="decimal"' : ""} autocomplete="off" value="${esc((store === "f" ? X.f : X.t)[key] ?? "")}">`}</div>`;
+    root.innerHTML = `<div id="xl-wrap" class="panel">
+      <div class="box stack"><h3 style="margin:0">${tr(LX.s1)}</h3>
+        <div class="field"><label for="xl-file">${tr(LX.pick)}</label><input class="plain" id="xl-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+        <div id="xl-fmsg" aria-live="polite"></div></div>
+      <div class="box stack"><h3 style="margin:0">${tr(LX.s2)}</h3>
+        <div class="fields g3 dt2">${fld("no", LX.no, "t", {num: 1})}${fld("date", LX.date, "t", {type: "date"})}</div>
+        <div class="fields g3 dt2">${fld("oreS", LX.oreS, "t")}${fld("ore", LX.ore, "t", {num: 1})}</div>
+        ${fld("oreD", LX.oreD, "t")}
+        <div class="fields g3 dt2">${fld("wml", LX.wml, "t", {num: 1})}${fld("wg", LX.wg, "t", {num: 1})}${fld("ph", LX.ph, "t", {num: 1})}${fld("conc", LX.conc, "t", {num: 1})}</div>
+        ${fld("phn", LX.phn, "t")}
+        <div class="fields g3">${fld("sipx", LX.sipx, "t", {num: 1})}${fld("jam", LX.jam, "t", {num: 1})}${fld("mibc", LX.mibc, "t", {num: 1})}</div>
+        <div class="fields g3 dt2">${fld("aS", LX.aS, "t", {num: 1})}${fld("aJ", LX.aJ, "t", {num: 1})}${fld("aM", LX.aM, "t", {num: 1})}${fld("aT", LX.aT, "t", {num: 1})}</div>
+        ${fld("seq", LX.seq, "t")}
+        <div class="fields g3 dt2">${fld("dur", LX.dur, "t", {num: 1})}${fld("kEnd", LX.kEnd, "t", {num: 1})}${fld("k", LX.k, "t", {num: 1})}${fld("kn", LX.kn, "t")}</div>
+        ${fld("notes", LX.notes, "t")}</div>
+      <div class="box stack"><h3 style="margin:0">${tr(LX.s3)}</h3>
+        <div class="fields g3">${fld("fCu", ["Cu", "Cu"], "f", {unit: "%"})}${fld("fFe", ["Fe", "Fe"], "f", {unit: "%"})}${fld("fS", ["S", "S"], "f", {unit: "%"})}${fld("fSi", ["Si", "Si"], "f", {unit: "%"})}${fld("fOx", ["CuOx", "CuOx"], "f", {unit: "%"})}</div></div>
+      <div class="box stack"><h3 style="margin:0">${tr(LX.s4)}</h3><div class="stack" id="xl-rows" style="gap:8px"></div>
+        <div class="btnrow"><button type="button" class="btn" id="xl-add">${tr(LX.add)}</button></div></div>
+      <div class="box stack"><h3 style="margin:0">${tr(LX.s5)}</h3>
+        <div class="fields g3">${fld("tM", LX.tm, "f", {unit: "q"})}${fld("tCu", ["Cu", "Cu"], "f", {unit: "%"})}${fld("tFe", ["Fe", "Fe"], "f", {unit: "%"})}${fld("tS", ["S", "S"], "f", {unit: "%"})}${fld("tSi", ["Si", "Si"], "f", {unit: "%"})}${fld("tOx", ["CuOx", "CuOx"], "f", {unit: "%"})}</div></div>
+      <div class="box stack"><h3 style="margin:0">${tr(LX.s6)}</h3>
+        <div id="xl-prev" aria-live="polite"></div>
+        <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="xl-charts"${X.charts ? " checked" : ""}> ${tr(LX.charts)}</label>
+        <div class="btnrow"><button type="button" class="btn primary" id="xl-make">${tr(LX.make)}</button><button type="button" class="btn" id="xl-clear">${tr(LX.clear)}</button></div>
+        <div id="xl-msg" aria-live="polite"></div></div></div>`;
+    const wrap = $("xl-wrap");
+    function drawRows() {
+      $("xl-rows").innerHTML = X.rows.map((r, i) => `<div class="line" data-i="${i}">
+        <div class="line-top" style="grid-template-columns:1fr auto"><b>K${i + 1}</b><button type="button" class="btn small danger" data-rm="${i}" aria-label="${tr(LG.del)}">×</button></div>
+        <div class="fields g3 dt2">${[["s", LX.from, tr(U.min)], ["e", LX.to, tr(U.min)], ["tare", LX.tare, "q"], ["full", LX.full, "q"], ["m", LX.mass, "q"], ["cu", ["Cu", "Cu"], "%"], ["fe", ["Fe", "Fe"], "%"], ["s_", ["S", "S"], "%"], ["si", ["Si", "Si"], "%"]].map(([k, lab, u]) =>
+          `<div class="field"><label for="xl-r${i}-${k}">${tr(lab)}</label><div class="ctl"><input id="xl-r${i}-${k}" data-rk="${k}" type="text" inputmode="decimal" autocomplete="off" value="${esc(r[k] ?? "")}"${k === "s" ? ` placeholder="${i ? esc(X.rows[i - 1].e ?? "") : "0"}"` : ""}><span class="unit">${u}</span></div></div>`).join("")}</div></div>`).join("");
+    }
+    const num = v => { const n = parseNum(v ?? ""); return isFinite(n) ? n : null; };
+    // Same rules as the workbook: mass = full − empty unless typed; tail mass by difference unless typed.
+    function model() {
+      const t = X.t, f = X.f, ore = num(t.ore), conc = [];
+      let prev = 0;
+      X.rows.forEach((r, i) => {
+        const m = num(r.m) ?? (num(r.full) !== null && num(r.tare) !== null ? num(r.full) - num(r.tare) : null);
+        const e = num(r.e), s = num(r.s) ?? prev;
+        if (m === null && e === null && num(r.cu) === null) return;
+        conc.push({i, s, e, m, tare: num(r.tare), full: num(r.full), mTyped: num(r.m), cu: num(r.cu), fe: num(r.fe), s_: num(r.s_), si: num(r.si)});
+        if (e !== null) prev = e;
+      });
+      const sumC = conc.reduce((a, c) => a + (c.m || 0), 0);
+      const tail = {m: num(f.tM) ?? (ore !== null ? ore - sumC : null), cu: num(f.tCu), fe: num(f.tFe), s_: num(f.tS), si: num(f.tSi), ox: num(f.tOx)};
+      return {ore, conc, tail, feed: {cu: num(f.fCu), fe: num(f.fFe), s_: num(f.fS), si: num(f.fSi), ox: num(f.fOx)}};
+    }
+    function kFit(M) {
+      const kEnd = num(X.t.kEnd), use = M.conc.filter(c => kEnd === null || (c.e !== null && c.e <= kEnd + 1e-9)), rest = M.conc.filter(c => !use.includes(c));
+      if (use.length < 3 || !(M.tail.m > 0) || M.tail.cu === null) return null;
+      const mt = M.tail.m + rest.reduce((a, c) => a + (c.m || 0), 0), cuT = (M.tail.m * M.tail.cu + rest.reduce((a, c) => a + (c.m || 0) * (c.cu || 0), 0)) / mt;
+      const r = labCalc({rows: use.map(c => ({s: String(c.s), e: String(c.e), m: String(c.m), g: String(c.cu)})), mt: String(mt), gt: String(cuT), S: "2.5", Rinf: "0", fm: "", fg: ""});
+      return r.err ? null : r.rows[1].v;
+    }
+    function missing(M) {
+      const need = [];
+      if (!book) need.push(tr(LX.noFile));
+      if (!(num(X.t.no) > 0)) need.push(tr(LX.no));
+      if (!(M.ore > 0)) need.push(tr(LX.ore));
+      if (M.feed.cu === null) need.push("Feed Cu");
+      if (M.conc.length < 3) need.push(tr(["ən azı 3 konsentrat", "at least 3 concentrates"]));
+      M.conc.forEach(c => { if (c.e === null || !(c.m > 0) || c.cu === null) need.push(`K${c.i + 1}: ${tr(["son vaxt, çəki, Cu", "end time, mass, Cu"])}`); });
+      if (M.tail.cu === null) need.push("Tullantı Cu");
+      if (!(M.tail.m > 0)) need.push(tr(["tullantı çəkisi", "tailings mass"]));
+      return need;
+    }
+    function preview() {
+      const M = model(), out = $("xl-prev"), need = missing(M);
+      const k = kFit(M); $("xl-k").placeholder = k ? fmt(k, 3) : "";
+      if (M.conc.length < 1 || !(M.tail.m > 0) || M.tail.cu === null || !M.conc.every(c => c.m > 0 && c.cu !== null)) {
+        out.innerHTML = need.length ? `<div class="msg warn"><b>${tr(LX.need)}</b> ${esc(need.join(", "))}</div>` : ""; return;
+      }
+      const el = key => { const cm = M.conc.map(c => (c.m || 0) * (c[key] ?? 0) / 100), tm = M.tail.m * (M.tail[key] ?? 0) / 100, tot = cm.reduce((a, b) => a + b, 0) + tm; return {cm, tot, rec: tot > 0 ? (tot - tm) / tot * 100 : NaN, head: M.ore ? tot / M.ore * 100 : NaN}; };
+      const cu = el("cu"), fe = el("fe"), s = el("s_"); let cum = 0, cmass = 0, ccu = 0;
+      const rows = M.conc.map((c, j) => { cum += cu.cm[j] / cu.tot * 100; cmass += c.m; ccu += cu.cm[j];
+        return `<tr><td>K${c.i + 1}</td><td>${fmt(c.s, 1)}–${fmt(c.e ?? NaN, 1)}</td><td>${fmt(c.m, 2)}</td><td>${fmt(c.cu, 2)}</td><td>${fmt(cu.cm[j] / cu.tot * 100, 1)}</td><td>${fmt(cum, 1)}</td><td>${fmt(ccu / cmass * 100, 2)}</td><td>${c.s_ !== null ? fmt(c.s_ / c.cu, 2) : "–"}</td></tr>`; }).join("");
+      const diff = M.feed.cu ? (cu.head - M.feed.cu) / M.feed.cu * 100 : NaN;
+      let warn = "";
+      if (isFinite(diff) && Math.abs(diff) > 15) warn += `<div class="msg warn"><b>${tr(UI.warn)}</b>${tr(["Məhsullardan hesablanan feed Cu", "Feed Cu calculated from the products"])} ${fmt(cu.head, 3)} %, ${tr(["analiz", "assay"])} ${fmt(M.feed.cu, 3)} % (${diff > 0 ? "+" : ""}${fmt(diff, 0)} %). ${tr(["Çəkiləri və analizləri yoxlayın.", "Check the weights and assays."])}</div>`;
+      if (M.feed.cu && cu.cm.reduce((a, b) => a + b, 0) > M.ore * M.feed.cu / 100) warn += `<div class="msg bad"><b>${tr(UI.bad)}</b>${tr(["Konsentratlarda feed-dəkindən çox Cu var. Çəkilər səhvdir.", "The concentrates hold more Cu than the feed. A weight is wrong."])}</div>`;
+      if (!(M.tail.m > 0)) warn += `<div class="msg bad"><b>${tr(UI.bad)}</b>${tr(["Tullantı çəkisi mənfi çıxır.", "The tailings mass comes out negative."])}</div>`;
+      out.innerHTML = `<div class="rows">
+          <div class="row main"><span class="l">${tr(["Cu bərpası (balans)", "Cu recovery (balance)"])}</span><span class="v">${fmt(cu.rec, 1)}<span>%</span></span></div>
+          <div class="row"><span class="l">${tr(["Konsentratın Cu-su", "Concentrate Cu"])}</span><span class="v">${fmt(ccu / cmass * 100, 2)}<span>%</span></span></div>
+          <div class="row"><span class="l">Mass pull</span><span class="v">${fmt(cmass / M.ore * 100, 2)}<span>%</span></span></div>
+          <div class="row"><span class="l">${tr(["Hesablanmış feed Cu / analiz", "Calculated feed Cu / assay"])}</span><span class="v">${fmt(cu.head, 3)} / ${fmt(M.feed.cu ?? NaN, 3)}<span>%</span></span></div>
+          <div class="row"><span class="l">${tr(["Fe / S bərpası", "Fe / S recovery"])}</span><span class="v">${fmt(fe.rec, 1)} / ${fmt(s.rec, 1)}<span>%</span></span></div>
+          <div class="row"><span class="l">${tr(["Tullantı çəkisi", "Tailings mass"])}</span><span class="v">${fmt(M.tail.m, 2)}<span>q</span></span></div>
+          <div class="row"><span class="l">Lab k</span><span class="v">${k ? fmt(k, 3) : "–"}<span>${tr(U.permin)}</span></span></div></div>
+        <div class="tablewrap"><table><thead><tr><th>${tr(["Məhsul", "Product"])}</th><th>${tr(["Aralıq", "Interval"])}</th><th>${tr(["Çəki", "Mass"])}</th><th>Cu %</th><th>${tr(["Bərpa", "Rec."])} %</th><th>${tr(["Toplam", "Cum."])} %</th><th>${tr(["Toplam Cu", "Cum. Cu"])} %</th><th>S/Cu</th></tr></thead><tbody>${rows}</tbody></table></div>
+        ${warn}${need.length ? `<div class="msg warn"><b>${tr(LX.need)}</b> ${esc(need.join(", "))}</div>` : ""}`;
+    }
+    function showBook() {
+      if (!info) return;
+      const list = info.tests.map(t => `<span class="chip"><b>${esc(t.no)}</b> ${esc(t.name || "")}</span>`).join("");
+      $("xl-fmsg").innerHTML = `<div class="msg good"><b>${tr(UI.good)}</b>${esc(bookName)} — ${tr(LX.loaded)}</div><div class="chips">${list || "–"}</div>${info.repair ? `<p class="note">${tr(["Faylda Qrafik_data vərəqinin bəzi sətirləri silinib; yeni faylda avtomatik bərpa olunacaq.", "Some Qrafik_data rows are missing; they will be restored in the new file."])}</p>` : ""}`;
+    }
+    async function scan() {
+      const T = await book.sheet("Testlər"), F = await book.sheet("Fraksiyalar");
+      if (!T || !F) throw new Error("wrong");
+      const tests = []; let tRow = null;
+      for (let r = 5; r <= 200; r++) {
+        const no = xGet(book, T, "A" + r);
+        if (no === null || no === "") { tRow = r; break; }
+        tests.push({no, name: xGet(book, T, "C" + r)});
+      }
+      let fRow = null;
+      for (let r = 5; r <= 404; r++) { const a = xGet(book, F, "A" + r); if (a === null || a === "") { fRow = r; break; } }
+      const D = await book.sheet("Qrafik_data");
+      const repair = !!D && !xHasValue(book, D, "A12") && !(xCell(D, "A12", false) && xCell(D, "A12", false).getElementsByTagNameNS(XNS, "f").length);
+      info = {tests, tRow, fRow, repair, maxNo: tests.reduce((a, t) => Math.max(a, +t.no || 0), 0)};
+      if (!num(X.t.no) || tests.some(t => +t.no === num(X.t.no))) { X.t.no = String(info.maxNo + 1); $("xl-no").value = X.t.no; persist(); }
+    }
+    $("xl-file").addEventListener("change", async ev => {
+      const file = ev.target.files[0]; if (!file) return;
+      book = null; info = null; say("xl-fmsg", "", "");
+      try {
+        book = await openBook(await file.arrayBuffer()); bookName = file.name;
+        await scan(); showBook();
+      } catch (e) {
+        book = null;
+        say("xl-fmsg", "bad", tr(e.message === "enc" ? LX.enc : e.message === "wrong" ? LX.wrong : LX.bad));
+      }
+      preview();
+    });
+    wrap.addEventListener("input", ev => {
+      const el = ev.target;
+      if (el.dataset.rk !== undefined) { const i = +el.closest(".line").dataset.i; X.rows[i][el.dataset.rk] = el.value; if (el.dataset.rk === "e" && X.rows[i + 1]) { const n = $(`xl-r${i + 1}-s`); if (n) n.placeholder = el.value; } }
+      else if (el.dataset.st) (el.dataset.st === "f" ? X.f : X.t)[el.dataset.k] = el.value;
+      else if (el.id === "xl-charts") X.charts = el.checked;
+      else return;
+      persist(); preview();
+    });
+    $("xl-charts").addEventListener("change", ev => { X.charts = ev.target.checked; persist(); });
+    wrap.addEventListener("click", async ev => {
+      const rm = ev.target.closest("[data-rm]");
+      if (rm) { X.rows.splice(+rm.dataset.rm, 1); persist(); drawRows(); preview(); return; }
+      if (ev.target.closest("#xl-add")) { X.rows.push({}); persist(); drawRows(); const el = $(`xl-r${X.rows.length - 1}-e`); if (el) el.focus(); return; }
+      if (ev.target.closest("#xl-clear")) { saved._xl = {rows: [0, 1, 2, 3].map(() => ({})), f: {}, t: {no: info ? String(info.maxNo + 1) : ""}, charts: true}; persist(); renderExcel(root); if (book) { /* keep the loaded file */ } say("xl-msg", "good", tr(LX.cleared)); return; }
+      if (!ev.target.closest("#xl-make")) return;
+      const M = model(), need = missing(M);
+      if (need.length) return say("xl-msg", "bad", `${tr(LX.need)} ${esc(need.join(", "))}`);
+      try { await scan(); } catch (e) { return say("xl-msg", "bad", tr(LX.wrong)); }
+      const no = num(X.t.no);
+      if (info.tests.some(t => +t.no === no)) return say("xl-msg", "bad", tr(LX.dup));
+      if (!info.tRow || !info.fRow || info.fRow + M.conc.length + 1 > 404) return say("xl-msg", "bad", tr(LX.full_));
+      try {
+        const T = await book.sheet("Testlər"), F = await book.sheet("Fraksiyalar"), t = X.t, r = info.tRow, n = v => num(v);
+        const d = t.date ? t.date.split("-").reverse().join(".") : "";
+        const k = n(t.k) ?? kFit(M), dur = n(t.dur) ?? Math.max(...M.conc.map(c => c.e));
+        const tv = {A: no, B: d, C: t.oreS || "", D: t.oreD || "", E: M.ore, F: n(t.wml), G: n(t.wg), I: n(t.ph), J: t.phn || "", K: n(t.conc) ?? 1,
+          L: n(t.sipx), M: n(t.jam), N: n(t.mibc), O: n(t.aS), P: n(t.aJ), Q: n(t.aM), R: n(t.aT), W: t.seq || "", X: dur, Y: k ? Math.round(k * 1000) / 1000 : null, Z: t.kn || "", AA: t.notes || ""};
+        Object.entries(tv).forEach(([c, v]) => xSet(T, c + r, v));
+        let fr = info.fRow;
+        const put = vals => { Object.entries(vals).forEach(([c, v]) => xSet(F, c + fr, v)); fr++; };
+        put({A: no, B: "Feed", C: "Feed", I: M.feed.cu, J: M.feed.fe, K: M.feed.s_, L: M.feed.si, M: M.feed.ox});
+        M.conc.forEach(c => put({A: no, B: `K${c.i + 1} (${+c.s}–${+c.e})`, C: "Konsentrat", D: c.s, E: c.e, F: c.mTyped === null ? c.tare : null, G: c.mTyped === null ? c.full : null, H: c.mTyped, I: c.cu, J: c.fe, K: c.s_, L: c.si}));
+        put({A: no, B: "Tullantı", C: "Tullantı", H: n(X.f.tM), I: M.tail.cu, J: M.tail.fe, K: M.tail.s_, L: M.tail.si, M: M.tail.ox});
+        const out = book.zip;
+        // restore chart helper rows if they were deleted, and make empty slots stay empty
+        const D = await book.sheet("Qrafik_data"), G = await book.sheet("Qrafiklər");
+        if (D) {
+          const FR = col => `Fraksiyalar!$${col}$5:$${col}$404`;
+          for (let s = 0; s < 6; s++) {
+            const c0 = 1 + s * 6, T4 = `$${colName(c0 + 1)}$4`, sel = `Qrafiklər!${colName(3 + s)}5`;
+            xFormula(D, colName(c0 + 1) + "4", `IF(${sel}="","",${sel})`);
+            if (info.repair) for (let kk = 1; kk <= 10; kk++) {
+              const key = `${T4}&"|"&${kk}`, look = col => `IF(${T4}="",NA(),IFERROR(INDEX(${FR(col)},MATCH(${key},${FR("AE")},0)),NA()))`;
+              ["E", "U", "Z", "AA", "T"].forEach((col, j) => xFormula(D, colName(c0 + j) + (7 + kk), look(col)));
+            }
+          }
+          out.file(book.paths["Qrafik_data"], xmlOut(D));
+        }
+        if (G && X.charts) {
+          for (let s = 0; s < 6; s++) { const ref = colName(3 + s) + "5"; if (!xHasValue(book, G, ref)) { xSet(G, ref, no); out.file(book.paths["Qrafiklər"], xmlOut(G)); break; } }
+        }
+        out.file(book.paths["Testlər"], xmlOut(T)); out.file(book.paths["Fraksiyalar"], xmlOut(F));
+        // drop cached formula results everywhere, so every program recalculates instead of showing old values
+        for (const [name, path] of Object.entries(book.paths)) {
+          if (!out.file(path)) continue;
+          const doc = await book.sheet(name);
+          let changed = false;
+          for (const c of [...doc.getElementsByTagNameNS(XNS, "c")]) {
+            if (!c.getElementsByTagNameNS(XNS, "f").length) continue;
+            for (const v of [...c.getElementsByTagNameNS(XNS, "v")]) { c.removeChild(v); changed = true; }
+            if (["str", "e", "b", "n"].includes(c.getAttribute("t"))) c.removeAttribute("t");
+          }
+          if (changed) out.file(path, xmlOut(doc));
+        }
+        // ask Excel to recalculate everything when the file is opened
+        let calc = book.wbx.getElementsByTagNameNS(XNS, "calcPr")[0];
+        if (!calc) { calc = book.wbx.createElementNS(XNS, "calcPr"); const dn = book.wbx.getElementsByTagNameNS(XNS, "definedNames")[0] || book.wbx.getElementsByTagNameNS(XNS, "sheets")[0]; dn.parentNode.insertBefore(calc, dn.nextSibling); }
+        calc.setAttribute("fullCalcOnLoad", "1");
+        out.file("xl/workbook.xml", xmlOut(book.wbx));
+        if (out.file("xl/calcChain.xml")) {
+          out.remove("xl/calcChain.xml");
+          [...book.rels.getElementsByTagName("Relationship")].forEach(x => { if (/calcChain/.test(x.getAttribute("Target"))) x.parentNode.removeChild(x); });
+          out.file("xl/_rels/workbook.xml.rels", xmlOut(book.rels));
+          const ct = await book.read("[Content_Types].xml");
+          [...ct.getElementsByTagName("Override")].forEach(x => { if (/calcChain/.test(x.getAttribute("PartName"))) x.parentNode.removeChild(x); });
+          out.file("[Content_Types].xml", xmlOut(ct));
+        }
+        const blob = await out.generateAsync({type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", compression: "DEFLATE"});
+        await deliver(blob, (bookName.replace(/\.xlsx$/i, "") || "Float_testler").replace(/_\d{4}-\d{2}-\d{2}$/, "") + `_${today()}.xlsx`);
+        say("xl-msg", "good", `${tr(LX.made)} Test ${no}${info.repair ? " " + tr(LX.repaired) : ""}`);
+        book = null; info = null; $("xl-file").value = "";
+        $("xl-fmsg").innerHTML = `<p class="note">${tr(["Növbəti test üçün yeni yaradılan faylı seçin.", "For the next test, pick the newly created file."])}</p>`;
+      } catch (e) {
+        console.error(e); say("xl-msg", "bad", tr(["Fayl yaradıla bilmədi: ", "The file could not be created: "]) + esc(e.message || String(e)));
+      }
+    });
+    drawRows(); preview();
+  }
   // ---------- Recipes tab ----------
   const LR = {
     top: ["Ən yaxşı 3 ayar", "Top 3 settings"],
@@ -2037,7 +2360,7 @@ if (typeof document !== "undefined") {
           <div class="panel" id="${m.id}-body"></div>
           <div class="box formulas"><h3>${tr(UI.formulas)}</h3><ul>${m.formulas.map(f => `<li>${tr(f)}</li>`).join("")}</ul></div>`;
         panels.appendChild(sec);
-        ({qrafik: renderCharts, resept: renderRecipes, labtest: renderLab}[m.id] || renderLog)(document.getElementById(m.id + "-body"));
+        ({qrafik: renderCharts, resept: renderRecipes, labtest: renderLab, excel: renderExcel}[m.id] || renderLog)(document.getElementById(m.id + "-body"));
         return;
       }
       sec.innerHTML = `
