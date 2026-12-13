@@ -1969,18 +1969,8 @@ if (typeof document !== "undefined") {
           for (let s = 0; s < 6; s++) { const ref = colName(3 + s) + "5"; if (!xHasValue(book, G, ref)) { xSet(G, ref, no); out.file(book.paths["Qrafiklər"], xmlOut(G)); break; } }
         }
         out.file(book.paths["Testlər"], xmlOut(T)); out.file(book.paths["Fraksiyalar"], xmlOut(F));
-        // drop cached formula results everywhere, so every program recalculates instead of showing old values
-        for (const [name, path] of Object.entries(book.paths)) {
-          if (!out.file(path)) continue;
-          const doc = await book.sheet(name);
-          let changed = false;
-          for (const c of [...doc.getElementsByTagNameNS(XNS, "c")]) {
-            if (!c.getElementsByTagNameNS(XNS, "f").length) continue;
-            for (const v of [...c.getElementsByTagNameNS(XNS, "v")]) { c.removeChild(v); changed = true; }
-            if (["str", "e", "b", "n"].includes(c.getAttribute("t"))) c.removeAttribute("t");
-          }
-          if (changed) out.file(path, xmlOut(doc));
-        }
+        // Cached results are kept, so phone previews still show the earlier numbers;
+        // Excel recalculates everything (including the new test) when the file is opened.
         // ask Excel to recalculate everything when the file is opened
         let calc = book.wbx.getElementsByTagNameNS(XNS, "calcPr")[0];
         if (!calc) { calc = book.wbx.createElementNS(XNS, "calcPr"); const dn = book.wbx.getElementsByTagNameNS(XNS, "definedNames")[0] || book.wbx.getElementsByTagNameNS(XNS, "sheets")[0]; dn.parentNode.insertBefore(calc, dn.nextSibling); }
